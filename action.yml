@@ -1,0 +1,143 @@
+name: "Quantlix Governed Inference"
+description: "Provision or run a Quantlix external_model (bring-your-own-model) governed workflow: input policy → your model → egress policy, logged on one trace."
+author: "Quantlix"
+branding:
+  icon: "shield"
+  color: "blue"
+
+inputs:
+  mode:
+    description: "What to do: 'provision' (create/update + activate the workflow) or 'run' (trigger governed inference and gate on the result)."
+    required: true
+  api-base:
+    description: "Quantlix API base URL."
+    required: false
+    default: "https://api.quantlix.ai"
+  api-key:
+    description: "Quantlix API key (qlx_...). Store as a repo secret."
+    required: true
+  org-id:
+    description: "Quantlix org id."
+    required: true
+  deployment-id:
+    description: "Deployment the external_model node binds to (its input + output policies are enforced)."
+    required: true
+  workflow-id:
+    description: "Target workflow id. Required for mode=run. For provision it is optional (the workflow is matched/created by name)."
+    required: false
+    default: ""
+
+  # ---- provision-only inputs (where the external model URL lives) ----
+  endpoint:
+    description: "[provision] URL of your externally-hosted model. This is the ONLY place EXTERNAL_MODEL_URL is set; it is stored in Quantlix, not in CI."
+    required: false
+    default: ""
+  method:
+    description: "[provision] HTTP method to your model."
+    required: false
+    default: "POST"
+  response-path:
+    description: "[provision] Dotted path to the assistant text in your model's response."
+    required: false
+    default: "choices.0.message.content"
+  prompt-field:
+    description: "[provision] Payload key holding the prompt text."
+    required: false
+    default: "question"
+  credential-ref:
+    description: "[provision] Id of a credential stored in Quantlix for auth (never a raw secret). Empty = public endpoint."
+    required: false
+    default: ""
+  auth-header:
+    description: "[provision] Auth header name when a credential is referenced."
+    required: false
+    default: "Authorization"
+  auth-scheme:
+    description: "[provision] Auth scheme when a credential is referenced."
+    required: false
+    default: "Bearer"
+  timeout-ms:
+    description: "[provision] Per-call timeout to your model."
+    required: false
+    default: "30000"
+  request-template:
+    description: "[provision] JSON body template sent to your model (use {prompt}). Empty = OpenAI-style chat body."
+    required: false
+    default: ""
+  workflow-name:
+    description: "[provision] Name to create/match the workflow by."
+    required: false
+    default: "external_model — bring-your-own-model"
+  apply-pack:
+    description: "[provision] Apply this enforcement pack to enable the 'output' surface so egress logs (e.g. finance-pack). Governance change; opt-in."
+    required: false
+    default: ""
+  allow-input-only:
+    description: "[provision] Proceed even if the deployment does not enforce 'output' (egress will not log)."
+    required: false
+    default: "false"
+  activate:
+    description: "[provision] Activate the workflow after create/version."
+    required: false
+    default: "true"
+
+  # ---- run-only inputs ----
+  input-json:
+    description: "[run] JSON object for input_payload. Overrides 'question' when set."
+    required: false
+    default: ""
+  question:
+    description: "[run] Convenience: a single prompt string, sent as {prompt-field: question}."
+    required: false
+    default: ""
+  fail-on-block:
+    description: "[run] Fail the job when Quantlix blocks the request (recommended)."
+    required: false
+    default: "true"
+
+outputs:
+  workflow-id:
+    description: "The provisioned/targeted workflow id."
+    value: ${{ steps.qx.outputs.workflow_id }}
+  run-id:
+    description: "[run] parent run id of the execution."
+    value: ${{ steps.qx.outputs.run_id }}
+  status:
+    description: "[run] terminal status of the execution."
+    value: ${{ steps.qx.outputs.status }}
+  trace-id:
+    description: "[run] trace id for the execution."
+    value: ${{ steps.qx.outputs.trace_id }}
+  egress-will-log:
+    description: "[provision] 'true' if the bound deployment enforces the output surface."
+    value: ${{ steps.qx.outputs.egress_will_log }}
+
+runs:
+  using: "composite"
+  steps:
+    - id: qx
+      shell: bash
+      env:
+        QX_MODE: ${{ inputs.mode }}
+        QX_API_BASE: ${{ inputs.api-base }}
+        QX_API_KEY: ${{ inputs.api-key }}
+        QX_ORG_ID: ${{ inputs.org-id }}
+        QX_DEPLOYMENT_ID: ${{ inputs.deployment-id }}
+        QX_WORKFLOW_ID: ${{ inputs.workflow-id }}
+        QX_ENDPOINT: ${{ inputs.endpoint }}
+        QX_METHOD: ${{ inputs.method }}
+        QX_RESPONSE_PATH: ${{ inputs.response-path }}
+        QX_PROMPT_FIELD: ${{ inputs.prompt-field }}
+        QX_CREDENTIAL_REF: ${{ inputs.credential-ref }}
+        QX_AUTH_HEADER: ${{ inputs.auth-header }}
+        QX_AUTH_SCHEME: ${{ inputs.auth-scheme }}
+        QX_TIMEOUT_MS: ${{ inputs.timeout-ms }}
+        QX_REQUEST_TEMPLATE: ${{ inputs.request-template }}
+        QX_WORKFLOW_NAME: ${{ inputs.workflow-name }}
+        QX_APPLY_PACK: ${{ inputs.apply-pack }}
+        QX_ALLOW_INPUT_ONLY: ${{ inputs.allow-input-only }}
+        QX_ACTIVATE: ${{ inputs.activate }}
+        QX_INPUT_JSON: ${{ inputs.input-json }}
+        QX_QUESTION: ${{ inputs.question }}
+        QX_FAIL_ON_BLOCK: ${{ inputs.fail-on-block }}
+      run: python3 "${{ github.action_path }}/quantlix_action.py"

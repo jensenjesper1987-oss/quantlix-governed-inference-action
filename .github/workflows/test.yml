@@ -1,0 +1,54 @@
+name: validate-action
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: action.yml has required Marketplace fields
+        run: |
+          set -euo pipefail
+          for key in 'name:' 'description:' 'branding:' 'runs:' 'using: "composite"'; do
+            grep -q "$key" action.yml || { echo "missing $key in action.yml"; exit 1; }
+          done
+          test -f LICENSE || { echo "LICENSE required for Marketplace"; exit 1; }
+          echo "action.yml + LICENSE OK"
+
+      - name: action.yml is valid YAML
+        run: python3 -c "import yaml; yaml.safe_load(open('action.yml')); print('valid YAML')"
+
+      - name: entrypoint parses and dispatches cleanly
+        run: |
+          set -euo pipefail
+          python3 -c "import ast; ast.parse(open('quantlix_action.py').read()); print('parses OK')"
+          # Unknown mode must exit non-zero with a GitHub error annotation.
+          if QX_MODE=bogus QX_API_KEY=x python3 quantlix_action.py; then
+            echo "expected failure for unknown mode"; exit 1
+          else
+            echo "mode dispatch OK"
+          fi
+
+      - name: self-test — the Action loads (provision missing-config errors cleanly)
+        id: selftest
+        continue-on-error: true
+        uses: ./
+        with:
+          mode: provision
+          api-key: dummy
+          org-id: dummy
+          deployment-id: dummy
+          # endpoint intentionally omitted → the Action should fail fast, proving it wired up
+
+      - name: self-test asserted to fail
+        run: |
+          if [ "${{ steps.selftest.outcome }}" = "failure" ]; then
+            echo "Action wired up and failed fast as expected."
+          else
+            echo "Expected the provision self-test to fail (missing endpoint)."; exit 1
+          fi
